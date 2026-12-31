@@ -1,0 +1,78 @@
+// Collects the logs of every container and sends them to Loki.
+
+discovery.docker "containers" {
+	host             = "unix:///var/run/docker.sock"
+	refresh_interval = "10s"
+}
+
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	// Containers started without Compose have no service name, so use their own name.
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "(.+)"
+		target_label  = "service"
+	}
+}
+
+loki.source.docker "containers" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.containers.output
+	forward_to = [loki.process.app.receiver]
+}
+
+loki.process "app" {
+	// Only the app writes this JSON format. Other logs pass through unchanged.
+	stage.match {
+		selector = "{service=\"app\"}"
+
+		stage.json {
+			expressions = {
+				level       = "",
+				method      = "",
+				path        = "",
+				route       = "",
+				status      = "",
+				duration_ms = "",
+				timestamp   = "",
+			}
+		}
+
+		stage.timestamp {
+			source = "timestamp"
+			format = "RFC3339Nano"
+		}
+
+		// A label creates one stream per value, so only level, which has five values, is one.
+		stage.labels {
+			values = {level = ""}
+		}
+
+		// Stored with each line and usable as a filter, without creating streams.
+		// The path comes from the client and has no limit on its values.
+		stage.structured_metadata {
+			values = {
+				method      = "",
+				path        = "",
+				route       = "",
+				status      = "",
+				duration_ms = "",
+			}
+		}
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
