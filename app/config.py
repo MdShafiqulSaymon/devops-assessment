@@ -14,3 +14,6 @@ class Settings(BaseSettings):
     environment: str = "local"
     # Set by the image build, so the running version always matches the image tag.
     app_version: str = "0.0.0-dev"
+    # Seconds to let running requests finish after SIGTERM. Keep it below the grace
+    # period of the platform, which sends SIGKILL when that period ends.
+    shutdown_timeout: int = Field(default=20, ge=1)
