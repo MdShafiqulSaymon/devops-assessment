@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Secrets and local configuration (commit *.example files instead)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Terraform (.terraform.lock.hcl is committed on purpose)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Runtime output
+health_log.txt*
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
