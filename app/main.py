@@ -4,7 +4,8 @@ from fastapi import FastAPI, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import Settings
-from app.metrics import Metrics, MetricsMiddleware
+from app.metrics import Metrics
+from app.middleware import RequestTelemetryMiddleware
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -12,7 +13,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     metrics = Metrics()
     app = FastAPI(title="DevOps Assessment", version=settings.app_version)
-    app.add_middleware(MetricsMiddleware, metrics=metrics)
+    app.add_middleware(RequestTelemetryMiddleware, metrics=metrics)
 
     @app.get("/")
     async def root() -> dict[str, str]:
