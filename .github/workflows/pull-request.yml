@@ -1,0 +1,126 @@
+name: Pull request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push makes the previous run of the same PR pointless.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check --output-format=github .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Test with coverage
+        run: uv run pytest --cov --cov-report=term-missing --cov-report=xml
+
+      - name: Add coverage to the run summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Test coverage"
+            uv run coverage report --format=markdown --fail-under=0
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 7
+
+  lint-files:
+    name: Lint Dockerfile, scripts and workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: hadolint
+        run: docker run --rm -i "$HADOLINT_IMAGE" < Dockerfile
+        env:
+          HADOLINT_IMAGE: hadolint/hadolint:v2.20.0@sha256:7e7f666cce0dbb21a0e4b0fea3de46ad2bb721202c45ec6653412292fce94d42
+
+      - name: shellcheck
+        if: ${{ !cancelled() }}
+        run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
+
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -color
+        env:
+          ACTIONLINT_IMAGE: rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+  image:
+    name: Build and scan image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          tags: devops-assessment:0.0.0-dev
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Scanning the saved file means the scanner does not need the Docker socket,
+      # which would give it root access to the runner.
+      - name: Scan for vulnerabilities
+        run: |
+          trivy() {
+            docker run --rm -v "$RUNNER_TEMP:/scan:ro" -v trivy-cache:/root/.cache \
+              "$TRIVY_IMAGE" image --input /scan/image.tar --scanners vuln --quiet "$@"
+          }
+          {
+            echo "## Vulnerability scan (HIGH and CRITICAL)"
+            echo '```'
+            trivy --severity HIGH,CRITICAL --table-mode summary
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The gate: any CRITICAL fails the job, even one without a fix.
+          trivy --severity CRITICAL --exit-code 1
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+      - name: Start the container and wait until it is healthy
+        run: |
+          docker load --input "$RUNNER_TEMP/image.tar"
+          docker compose up --detach --no-build --wait --wait-timeout 60
+          curl --fail --silent --show-error http://localhost:8080/health
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs
