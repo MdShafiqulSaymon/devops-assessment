@@ -17,3 +17,5 @@ class Settings(BaseSettings):
     # Seconds to let running requests finish after SIGTERM. Keep it below the grace
     # period of the platform, which sends SIGKILL when that period ends.
     shutdown_timeout: int = Field(default=20, ge=1)
+    # Adds /debug/error, which always fails. For testing dashboards and alerts only.
+    debug_routes: bool = False
