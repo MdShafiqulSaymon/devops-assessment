@@ -1,0 +1,19 @@
+[Unit]
+Description=Check CPU, memory, disk and load
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --json --log-file /var/log/system-health/health_log.txt
+# A warning (1) is a normal result. Critical (2) and errors (3) mark the unit as failed.
+SuccessExitStatus=1
+TimeoutStartSec=60
+
+# A temporary unprivileged user that can only write to its own log directory.
+DynamicUser=yes
+LogsDirectory=system-health
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateNetwork=yes
+CapabilityBoundingSet=
+Nice=10
