@@ -22,6 +22,10 @@ addopts = "--strict-markers"
 source = ["app"]
 branch = true
 
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py313"
