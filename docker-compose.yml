@@ -29,6 +29,12 @@ services:
           memory: 128M
         reservations:
           memory: 64M
+    # Docker keeps container logs forever by default.
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     read_only: true
     cap_drop: [ALL]
     security_opt:

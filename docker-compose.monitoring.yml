@@ -7,6 +7,11 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt:
     - no-new-privileges:true
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
 
 services:
   app:
@@ -103,6 +108,50 @@ services:
           cpus: "0.50"
           memory: 256M
 
+  loki:
+    <<: *hardened
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./monitoring/loki:/etc/loki:ro
+      - loki-data:/loki
+    networks: [monitoring]
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-health"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      # Loki waits before it reports ready.
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  alloy:
+    <<: *hardened
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy:/etc/alloy:ro
+      # Remembers how far each log was read, so a restart sends nothing twice.
+      - alloy-data:/data
+      # Finds containers and reads their logs. Gives control of Docker, as with cAdvisor.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [monitoring]
+    depends_on: [loki]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
 networks:
   # No route to the internet, and ports cannot be published to the host.
   monitoring:
@@ -110,3 +159,5 @@ networks:
 
 volumes:
   prometheus-data:
+  loki-data:
+  alloy-data:
