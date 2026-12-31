@@ -673,7 +673,7 @@
     {
       "type": "logs",
       "title": "App logs",
-      "description": "Same time range as the graphs. Drag over a spike to zoom in on its logs.",
+      "description": "Same time range as the graphs. Drag over a spike to zoom in on its logs. Click a line to see all fields, including the stack trace.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -686,7 +686,7 @@
       },
       "options": {
         "showTime": true,
-        "wrapLogMessage": true,
+        "wrapLogMessage": false,
         "enableLogDetails": true,
         "sortOrder": "Descending",
         "dedupStrategy": "none",
@@ -699,7 +699,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service=\"app\", level=~\"$level\"}",
+          "expr": "{service=\"app\", level=~\"$level\"} | json | line_format \"{{.message}} {{.method}} {{.path}} {{.status}}\"",
           "legendFormat": ""
         }
       ],
