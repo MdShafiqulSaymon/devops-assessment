@@ -5,6 +5,7 @@ description = "Small FastAPI service used to demonstrate a production delivery p
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi>=0.170.9",
+    "prometheus-client>=0.27.0",
     "pydantic-settings>=2.16.4",
     "uvicorn>=0.58.0",
 ]
