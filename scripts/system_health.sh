@@ -11,6 +11,12 @@ umask 027
 
 readonly EXIT_HEALTHY=0 EXIT_WARNING=1 EXIT_CRITICAL=2 EXIT_ERROR=3
 
+# Long enough that a short spike does not raise an alert.
+readonly CPU_SAMPLE_SECONDS=5
+
+# Can point to a mounted host /proc when running in a container, and to test data.
+readonly PROC_DIR=${HEALTH_PROC_DIR:-/proc}
+
 cpu_limit=90
 mem_limit=85
 disk_limit=80
@@ -97,14 +103,14 @@ parse_args() {
 # Prints "busy total" in clock ticks since boot. Waiting for disk counts as idle.
 cpu_ticks() {
   awk '/^cpu / { total = 0; for (i = 2; i <= 9; i++) total += $i; print total - $5 - $6, total }' \
-    /proc/stat
+    "$PROC_DIR/stat"
 }
 
-# /proc/stat only has totals since boot, so current usage needs two samples.
+# The stat file only has totals since boot, so current usage needs two samples.
 cpu_percent() {
   local busy1 total1 busy2 total2
   read -r busy1 total1 < <(cpu_ticks)
-  sleep 1
+  sleep "$CPU_SAMPLE_SECONDS"
   read -r busy2 total2 < <(cpu_ticks)
   local elapsed=$((total2 - total1))
   ((elapsed > 0)) || elapsed=1
@@ -118,7 +124,7 @@ mem_usage() {
       if (!total) exit 1
       used = total - available
       printf "%d %d %d\n", 100 * used / total, used / 1024, total / 1024
-    }' /proc/meminfo
+    }' "$PROC_DIR/meminfo"
 }
 
 # Prints "percent mountpoint" for each filesystem. The excluded types are always
@@ -187,7 +193,7 @@ main() {
   timestamp=$(date --utc +%Y-%m-%dT%H:%M:%SZ)
   host=$(uname -n)
   cores=$(nproc)
-  read -r load1 load5 load15 _ </proc/loadavg
+  read -r load1 load5 load15 _ <"$PROC_DIR/loadavg"
   cpu=$(cpu_percent)
   read -r mem mem_used mem_total < <(mem_usage) || die "cannot read memory usage"
 
