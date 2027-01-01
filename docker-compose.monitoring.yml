@@ -32,6 +32,8 @@ services:
     volumes:
       - ./monitoring/prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
+    # promtool needs it to run the alert tests.
+    tmpfs: [/tmp]
     networks: [monitoring]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
