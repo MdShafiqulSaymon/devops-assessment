@@ -1,0 +1,5 @@
+# Only JavaScript and the package files are formatted.
+*
+!*/
+!*.js
+!package.json

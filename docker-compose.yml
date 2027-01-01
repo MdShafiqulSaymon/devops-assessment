@@ -17,7 +17,7 @@ services:
     # Longer than the app's 20 second shutdown timeout, so Docker does not kill it early.
     stop_grace_period: 30s
     healthcheck:
-      test: ["CMD", "/usr/bin/python3", "-m", "app.healthcheck"]
+      test: ["CMD", "/nodejs/bin/node", "src/healthcheck.js"]
       interval: 15s
       timeout: 3s
       retries: 3

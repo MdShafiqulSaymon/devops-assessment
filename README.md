@@ -1,6 +1,6 @@
 # DevOps Assessment
 
-A small Python (FastAPI) web service taken from source code to a deployed,
+A small Node.js (Express) web service taken from source code to a deployed,
 monitored and documented state.
 
 Work in progress: setup instructions are added as each part lands.
@@ -71,14 +71,16 @@ $ kubectl -n devops-assessment rollout history deployment/app
 REVISION  CHANGE-CAUSE
 2         <none>
 3         <none>
+5         <none>
+6         <none>
 ```
 
 Result seen by the client:
 
 ```text
-total 4593
-  3327 200 version 0.1.0
-  1266 200 version 0.2.0
+total 4100
+  3570 200 version 0.1.0
+   530 200 version 0.2.0
 ```
 
 No request failed. Three settings make this work:
@@ -99,9 +101,9 @@ The HPA keeps average CPU near 70% of the request (100m), with 2 to 5 pods. Unde
 ```console
 $ kubectl -n devops-assessment get hpa app
 NAME   REFERENCE        TARGETS         MINPODS   MAXPODS   REPLICAS
-app    Deployment/app   cpu: 461%/70%   2         5         4
+app    Deployment/app   cpu: 425%/70%   2         5         3
 $ kubectl -n devops-assessment describe hpa app
-Normal  SuccessfulRescale  New size: 4; reason: cpu resource utilization (percentage of request) above target
+Normal  SuccessfulRescale  New size: 3; reason: cpu resource utilization (percentage of request) above target
 Normal  SuccessfulRescale  New size: 5; reason: cpu resource utilization (percentage of request) above target
 ```
 
