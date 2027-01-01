@@ -76,6 +76,36 @@ jobs:
         env:
           ACTIONLINT_IMAGE: rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
+  monitoring:
+    name: Check monitoring configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.monitoring.yml
+      # Compose refuses to run without a value. Grafana is not started here.
+      GRAFANA_ADMIN_PASSWORD: unused
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Using Compose checks with the same versions and files that run in the stack.
+      - name: Check Prometheus configuration and test alerts
+        run: |
+          promtool() {
+            docker compose run --rm --no-deps --quiet-pull --entrypoint promtool prometheus "$@"
+          }
+          promtool check config /etc/prometheus/prometheus.yml
+          promtool test rules /etc/prometheus/alerts_test.yml
+
+      - name: Check Alloy and Loki configuration
+        run: |
+          docker compose run --rm --no-deps --quiet-pull alloy validate /etc/alloy/config.alloy
+          docker compose run --rm --no-deps --quiet-pull loki -config.file=/etc/loki/loki.yml -verify-config
+
+      - name: Check dashboards are valid JSON
+        run: jq empty monitoring/grafana/dashboards/*.json
+
   image:
     name: Build and scan image
     runs-on: ubuntu-24.04
