@@ -31,4 +31,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def prometheus_metrics() -> Response:
         return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
+    if settings.debug_routes:
+
+        @app.get("/debug/error")
+        async def debug_error() -> None:
+            raise RuntimeError("Simulated failure from /debug/error")
+
     return app
