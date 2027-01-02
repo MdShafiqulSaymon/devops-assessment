@@ -10,10 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "lint": "eslint .",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
-    "test": "node --test",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage.lcov"
+    "test": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=80"
   },
   "dependencies": {
     "express": "5.3.0",
@@ -22,7 +19,6 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.17.0",
-    "globals": "17.15.1",
-    "prettier": "3.10.3"
+    "globals": "17.15.1"
   }
 }

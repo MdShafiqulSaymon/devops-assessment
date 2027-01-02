@@ -73,14 +73,16 @@ REVISION  CHANGE-CAUSE
 3         <none>
 5         <none>
 6         <none>
+8         <none>
+9         <none>
 ```
 
 Result seen by the client:
 
 ```text
-total 4100
-  3570 200 version 0.1.0
-   530 200 version 0.2.0
+total 3721
+  3200 200 version 0.1.0
+   521 200 version 0.2.0
 ```
 
 No request failed. Three settings make this work:

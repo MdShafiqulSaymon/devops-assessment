@@ -1,17 +1,33 @@
-/** Entry point: node src/index.js */
+/** Starts the server, and stops it without dropping requests. */
 
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
-import { startServer } from "./server.js";
+
+// Less than the 30 seconds that Docker Compose and Kubernetes wait before they kill the app.
+const SHUTDOWN_TIMEOUT_MS = 20_000;
 
 const config = loadConfig();
-const logger = createLogger(config.logLevel);
+const log = createLogger(config.logLevel);
 
-// After an unexpected error the state is unknown, so log it and let the platform restart us.
-process.on("uncaughtException", (error) => {
-  logger.critical("uncaught exception", { error });
-  process.exit(1);
+const server = createApp(config, log).listen(config.port, (error) => {
+  if (error) throw error;
+  log("info", "started", {
+    port: config.port,
+    environment: config.environment,
+    version: config.version,
+  });
 });
 
-startServer(createApp(config, logger), config, logger);
+process.once("SIGTERM", () => {
+  log("info", "stopping");
+  setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
+
+  // Takes no new connections and waits for running requests.
+  server.close(() => {
+    log("info", "stopped");
+    process.exit(0);
+  });
+  // close() does not end reused connections that were busy when it was called.
+  setInterval(() => server.closeIdleConnections(), 100);
+});

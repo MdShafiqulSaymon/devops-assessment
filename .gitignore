@@ -1,6 +1,5 @@
 # Node.js
 node_modules/
-coverage.lcov
 
 # Secrets and local configuration (commit *.example files instead)
 .env

@@ -1,36 +1,22 @@
-/** Application settings, read only from environment variables. */
+/** Reads all settings from environment variables. A wrong value stops the app at startup. */
 
-export const LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
+export const LOG_LEVELS = ["debug", "info", "warning", "error"];
 
-/** Invalid values throw at startup, so a bad deploy fails fast. */
 export function loadConfig(env = process.env) {
-  return {
-    port: integer(env, "PORT", 8080, 1, 65535),
-    logLevel: oneOf(env, "LOG_LEVEL", "INFO", LOG_LEVELS),
+  const config = {
+    port: Number(env.PORT ?? 8080),
+    logLevel: (env.LOG_LEVEL ?? "info").toLowerCase(),
     environment: env.ENVIRONMENT ?? "local",
-    // Set by the image build, so the running version always matches the image tag.
-    appVersion: env.APP_VERSION ?? "0.0.0-dev",
-    // Seconds to let running requests finish after SIGTERM. Keep it below the grace
-    // period of the platform, which sends SIGKILL when that period ends.
-    shutdownTimeout: integer(env, "SHUTDOWN_TIMEOUT", 20, 1, 3600),
-    // Adds /debug/error, which always fails. For testing dashboards and alerts only.
-    debugRoutes: oneOf(env, "DEBUG_ROUTES", "false", ["true", "false"]) === "true",
+    // Set when the image is built, so it always matches the image tag.
+    version: env.APP_VERSION ?? "0.0.0-dev",
+    // Adds /debug/error, which always fails, to try out the dashboards and alerts.
+    debugRoutes: env.DEBUG_ROUTES === "true",
   };
-}
-
-function integer(env, name, fallback, min, max) {
-  const raw = env[name] ?? String(fallback);
-  const value = Number(raw);
-  if (!/^\d+$/.test(raw) || value < min || value > max) {
-    throw new Error(`${name} must be a whole number from ${min} to ${max}, got "${raw}"`);
+  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
+    throw new Error(`PORT is not valid: ${env.PORT}`);
   }
-  return value;
-}
-
-function oneOf(env, name, fallback, allowed) {
-  const value = env[name] ?? fallback;
-  if (!allowed.includes(value)) {
-    throw new Error(`${name} must be one of ${allowed.join(", ")}, got "${value}"`);
+  if (!LOG_LEVELS.includes(config.logLevel)) {
+    throw new Error(`LOG_LEVEL is not valid: ${env.LOG_LEVEL}`);
   }
-  return value;
+  return config;
 }
