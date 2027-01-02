@@ -46,8 +46,9 @@ percent() { # option value
 }
 
 # /proc/stat counts since boot, so the current usage is the difference of two samples.
+# Five seconds apart, so a short spike does not cause a warning.
 cpu_usage() {
-  { grep '^cpu ' /proc/stat; sleep 1; grep '^cpu ' /proc/stat; } | awk '
+  { grep '^cpu ' /proc/stat; sleep 5; grep '^cpu ' /proc/stat; } | awk '
     { total = 0; for (i = 2; i <= 9; i++) total += $i; idle = $5 + $6 }
     NR == 1 { first_total = total; first_idle = idle }
     END { printf "%d", 100 * (1 - (idle - first_idle) / (total - first_total)) }'
