@@ -28,19 +28,6 @@ groups:
           summary: More than 5% of requests fail
           description: '{{ $value | printf "%.1f" }}% of requests return a 5xx error. Open the Application dashboard to see which route fails.'
 
-      - alert: HighLatency
-        expr: |
-          histogram_quantile(0.95, sum by (le) (
-            rate(http_request_duration_seconds_bucket{path!~"/health|/metrics"}[5m])
-          )) > 0.5
-        # Slow is less urgent than failing, so it has to last longer.
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: Requests are slow
-          description: 5% of requests take longer than {{ $value | humanizeDuration }}. Compare with CPU on the Containers dashboard.
-
   - name: host
     rules:
       - alert: HostDiskUsageHigh
@@ -66,15 +53,3 @@ groups:
         annotations:
           summary: A container is close to its memory limit
           description: '{{ $labels.service }} uses {{ $value | printf "%.0f" }}% of its memory limit. Look for a leak, or raise the limit.'
-
-  - name: monitoring
-    rules:
-      - alert: MonitoringTargetDown
-        expr: up{job!="app"} == 0
-        # Users are not affected, but the other alerts may be blind.
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: Part of the monitoring is down
-          description: Prometheus cannot reach {{ $labels.job }}. Alerts that use its data cannot fire.
