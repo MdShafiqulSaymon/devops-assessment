@@ -3,9 +3,6 @@ Description=Run system-health every 5 minutes
 
 [Timer]
 OnCalendar=*:0/5
-# Spreads the load when many servers use the same schedule.
-RandomizedDelaySec=15
-AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
