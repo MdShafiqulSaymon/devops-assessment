@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
+# The packages are plain JavaScript, so they are installed once and work on amd64 and arm64.
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /build
 # Only dependency files here: code changes then reuse the cached install layer.
 COPY package.json package-lock.json ./
