@@ -45,7 +45,7 @@ resource "aws_instance" "app" {
   vpc_security_group_ids      = [aws_security_group.app.id]
   associate_public_ip_address = true
 
-  user_data = templatefile("${path.module}/user_data.sh", {
+  user_data = templatefile("${path.module}/user_data.sh.tftpl", {
     image       = var.image
     image_tag   = var.image_tag
     environment = var.environment
