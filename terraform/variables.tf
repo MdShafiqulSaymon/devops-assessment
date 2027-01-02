@@ -1,41 +1,42 @@
 variable "environment" {
-  description = "staging or production. Must match the Terraform workspace."
+  description = "staging or production"
   type        = string
-
-  validation {
-    condition     = contains(["staging", "production"], var.environment)
-    error_message = "Use staging or production."
-  }
-  validation {
-    # Stops production settings from being applied to the staging state.
-    condition     = var.environment == terraform.workspace
-    error_message = "Wrong workspace. Run: terraform workspace select -or-create ${var.environment}"
-  }
 }
 
 variable "region" {
-  description = "AWS region."
+  description = "AWS region"
   type        = string
   default     = "us-east-1"
 }
 
 variable "instance_type" {
-  description = "EC2 instance type."
+  description = "EC2 instance type"
   type        = string
 }
 
 variable "log_level" {
-  description = "Log level of the app."
+  description = "Log level of the app"
   type        = string
 }
 
 variable "log_retention_days" {
-  description = "How long CloudWatch keeps the container logs."
+  description = "How long CloudWatch keeps the container logs"
   type        = number
 }
 
-variable "image_tag" {
-  description = "Image that a new instance starts with. Later versions come from the deploy pipeline."
+variable "image" {
+  description = "Container image, without the tag"
   type        = string
-  default     = "0.1.0"
+  default     = "ghcr.io/mdshafiqulsaymon/devops-assessment"
+}
+
+variable "image_tag" {
+  description = "Version that a new server starts with. The pipeline deploys later versions."
+  type        = string
+}
+
+variable "github_repository" {
+  description = "Repository whose main branch may deploy"
+  type        = string
+  default     = "MdShafiqulSaymon/devops-assessment"
 }

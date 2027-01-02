@@ -7,8 +7,8 @@ terraform {
     }
   }
 
-  # The bucket is given to "terraform init", because its name contains the account ID.
-  # Each workspace (staging, production) has its own state in it.
+  # The bucket name is given to "terraform init". See the README.
+  # Each workspace (staging, production) keeps its own state in the bucket.
   backend "s3" {
     key          = "app.tfstate"
     region       = "us-east-1"
@@ -19,10 +19,4 @@ terraform {
 
 provider "aws" {
   region = var.region
-  default_tags {
-    tags = {
-      Project     = "devops-assessment"
-      Environment = var.environment
-    }
-  }
 }
