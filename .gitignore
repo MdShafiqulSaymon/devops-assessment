@@ -1,12 +1,5 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-.ruff_cache/
-.coverage
-coverage.xml
-htmlcov/
+# Node.js
+node_modules/
 
 # Secrets and local configuration (commit *.example files instead)
 .env

@@ -1,8 +1,6 @@
 # Ignore everything, then allow only what the build needs.
 # New files, such as a .env, can never reach the build by accident.
 *
-!app/
-!pyproject.toml
-!uv.lock
-**/__pycache__/
-**/*.py[cod]
+!src/
+!package.json
+!package-lock.json

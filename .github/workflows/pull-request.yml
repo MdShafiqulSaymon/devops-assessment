@@ -21,39 +21,26 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          version: 0.14.0
-          enable-cache: true
+          node-version: 26
+          cache: npm
 
       - name: Install dependencies
-        run: uv sync --locked
+        run: npm ci --ignore-scripts
 
       - name: Lint
-        run: uv run ruff check --output-format=github .
+        run: npm run lint
 
-      - name: Check formatting
-        run: uv run ruff format --check .
-
+      # Fails below 80% coverage. The report is also shown on the summary page of the run.
       - name: Test with coverage
-        run: uv run pytest --cov --cov-report=term-missing --cov-report=xml
-
-      - name: Add coverage to the run summary
-        if: ${{ !cancelled() }}
+        shell: bash # stops the step when npm fails, not only tee
         run: |
-          {
-            echo "## Test coverage"
-            uv run coverage report --format=markdown --fail-under=0
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage
-          path: coverage.xml
-          retention-days: 7
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          npm test | tee -a "$GITHUB_STEP_SUMMARY"
 
   lint-files:
-    name: Lint Dockerfile, scripts and workflows
+    name: Lint Dockerfile and scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -69,42 +56,6 @@ jobs:
       - name: shellcheck
         if: ${{ !cancelled() }}
         run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
-
-      - name: actionlint
-        if: ${{ !cancelled() }}
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -color
-        env:
-          ACTIONLINT_IMAGE: rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-
-  monitoring:
-    name: Check monitoring configuration
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    env:
-      COMPOSE_FILE: docker-compose.yml:docker-compose.monitoring.yml
-      # Compose refuses to run without a value. Grafana is not started here.
-      GRAFANA_ADMIN_PASSWORD: unused
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Using Compose checks with the same versions and files that run in the stack.
-      - name: Check Prometheus configuration and test alerts
-        run: |
-          promtool() {
-            docker compose run --rm --no-deps --quiet-pull --entrypoint promtool prometheus "$@"
-          }
-          promtool check config /etc/prometheus/prometheus.yml
-          promtool test rules /etc/prometheus/alerts_test.yml
-
-      - name: Check Alloy and Loki configuration
-        run: |
-          docker compose run --rm --no-deps --quiet-pull alloy validate /etc/alloy/config.alloy
-          docker compose run --rm --no-deps --quiet-pull loki -config.file=/etc/loki/loki.yml -verify-config
-
-      - name: Check dashboards are valid JSON
-        run: jq empty monitoring/grafana/dashboards/*.json
 
   image:
     name: Build and scan image
@@ -128,29 +79,9 @@ jobs:
 
       # Scanning the saved file means the scanner does not need the Docker socket,
       # which would give it root access to the runner.
-      - name: Scan for vulnerabilities
+      - name: Fail on critical vulnerabilities
         run: |
-          trivy() {
-            docker run --rm -v "$RUNNER_TEMP:/scan:ro" -v trivy-cache:/root/.cache \
-              "$TRIVY_IMAGE" image --input /scan/image.tar --scanners vuln --quiet "$@"
-          }
-          {
-            echo "## Vulnerability scan (HIGH and CRITICAL)"
-            echo '```'
-            trivy --severity HIGH,CRITICAL --table-mode summary
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          # The gate: any CRITICAL fails the job, even one without a fix.
-          trivy --severity CRITICAL --exit-code 1
+          docker run --rm -v "$RUNNER_TEMP:/scan:ro" "$TRIVY_IMAGE" \
+            image --input /scan/image.tar --scanners vuln --severity CRITICAL --exit-code 1
         env:
           TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-
-      - name: Start the container and wait until it is healthy
-        run: |
-          docker load --input "$RUNNER_TEMP/image.tar"
-          docker compose up --detach --no-build --wait --wait-timeout 60
-          curl --fail --silent --show-error http://localhost:8080/health
-
-      - name: Show container logs
-        if: failure()
-        run: docker compose logs

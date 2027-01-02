@@ -1,250 +1,143 @@
 #!/usr/bin/env bash
 #
-# Checks CPU, memory, disk and load, and appends the result to a log file.
-# Run with --help for options and exit codes.
+# Checks CPU, memory, disk and load, and appends the result to health_log.txt.
 
 set -euo pipefail
-
-# Numbers and command output must not depend on the language of the server.
-export LC_ALL=C
-umask 027
-
-readonly EXIT_HEALTHY=0 EXIT_WARNING=1 EXIT_CRITICAL=2 EXIT_ERROR=3
-
-# Long enough that a short spike does not raise an alert.
-readonly CPU_SAMPLE_SECONDS=5
-
-# Can point to a mounted host /proc when running in a container, and to test data.
-readonly PROC_DIR=${HEALTH_PROC_DIR:-/proc}
+export LC_ALL=C # same number format on every server
 
 cpu_limit=90
 mem_limit=85
 disk_limit=80
-critical_limit=95
-log_file=${HEALTH_LOG_FILE:-health_log.txt}
-max_size_kb=1024
-keep=5
+readonly CRITICAL_LIMIT=95
+readonly LOG_FILE=${HEALTH_LOG_FILE:-health_log.txt}
+readonly MAX_LOG_BYTES=1048576 # 1 MB
+readonly OLD_LOGS=5
 json=false
 
-status=$EXIT_HEALTHY
+status=0 # 0 healthy, 1 warning, 2 critical
 alerts=()
 
 usage() {
   cat <<EOF
-Usage: ${0##*/} [options]
+Usage: ${0##*/} [--cpu PERCENT] [--mem PERCENT] [--disk PERCENT] [--json]
 
-Checks CPU, memory, disk and load, and appends the result to a log file.
+Checks CPU, memory, disk and load, and appends the result to health_log.txt.
 
-Options:
-  --cpu PERCENT        Warn when CPU usage is above PERCENT (default: $cpu_limit)
-  --mem PERCENT        Warn when memory usage is above PERCENT (default: $mem_limit)
-  --disk PERCENT       Warn when any filesystem is above PERCENT (default: $disk_limit)
-  --critical PERCENT   Critical when any of these is above PERCENT (default: $critical_limit)
-  --json               Write the entry as one line of JSON instead of text
-  --log-file PATH      Log file (default: \$HEALTH_LOG_FILE or health_log.txt)
-  --max-size-kb KB     Rotate the log when it reaches this size (default: $max_size_kb)
-  --keep COUNT         Number of rotated logs to keep (default: $keep)
-  -h, --help           Show this help
+  --cpu PERCENT    Warn above this CPU usage (default: $cpu_limit)
+  --mem PERCENT    Warn above this memory usage (default: $mem_limit)
+  --disk PERCENT   Warn above this usage of any filesystem (default: $disk_limit)
+  --json           Write the entry as JSON
+  --help           Show this help
 
-The entry goes to stdout and the log file. Alerts also go to stderr.
+Set HEALTH_LOG_FILE to use another log file.
 
-Exit codes:
-  0  healthy
-  1  warning: a threshold was exceeded
-  2  critical: the critical threshold was exceeded
-  3  the check could not run, for example because of a wrong option
+Exit codes: 0 healthy, 1 warning, 2 critical (above $CRITICAL_LIMIT%), 3 wrong option
 EOF
 }
 
-die() {
-  printf '%s: %s\n' "${0##*/}" "$1" >&2
-  exit "$EXIT_ERROR"
+fail() {
+  echo "$1, see --help" >&2
+  exit 3
 }
 
-require_number() { # option value min max
-  if ! [[ $2 =~ ^(0|[1-9][0-9]{0,8})$ ]] || (($2 < $3 || $2 > $4)); then
-    die "$1 needs a whole number from $3 to $4, got '$2'"
-  fi
+percent() { # option value
+  [[ ${2:-} =~ ^[1-9][0-9]?$|^100$ ]] || fail "$1 needs a number from 1 to 100"
+  echo "$2"
 }
 
-parse_args() {
-  while (($# > 0)); do
-    case $1 in
-      -h | --help)
-        usage
-        exit 0
-        ;;
-      --json)
-        json=true
-        shift
-        continue
-        ;;
-      --cpu | --mem | --disk | --critical | --log-file | --max-size-kb | --keep) ;;
-      *) die "unknown option '$1', see --help" ;;
-    esac
-
-    (($# >= 2)) || die "$1 needs a value"
-    case $1 in
-      --cpu) require_number "$1" "$2" 1 100 && cpu_limit=$2 ;;
-      --mem) require_number "$1" "$2" 1 100 && mem_limit=$2 ;;
-      --disk) require_number "$1" "$2" 1 100 && disk_limit=$2 ;;
-      --critical) require_number "$1" "$2" 1 100 && critical_limit=$2 ;;
-      --max-size-kb) require_number "$1" "$2" 1 1048576 && max_size_kb=$2 ;;
-      --keep) require_number "$1" "$2" 1 100 && keep=$2 ;;
-      --log-file)
-        [[ -n $2 ]] || die "--log-file needs a path"
-        log_file=$2
-        ;;
-    esac
-    shift 2
-  done
+# /proc/stat counts since boot, so the current usage is the difference of two samples.
+# Five seconds apart, so a short spike does not cause a warning.
+cpu_usage() {
+  { grep '^cpu ' /proc/stat; sleep 5; grep '^cpu ' /proc/stat; } | awk '
+    { total = 0; for (i = 2; i <= 9; i++) total += $i; idle = $5 + $6 }
+    NR == 1 { first_total = total; first_idle = idle }
+    END { printf "%d", 100 * (1 - (idle - first_idle) / (total - first_total)) }'
 }
 
-# Prints "busy total" in clock ticks since boot. Waiting for disk counts as idle.
-cpu_ticks() {
-  awk '/^cpu / { total = 0; for (i = 2; i <= 9; i++) total += $i; print total - $5 - $6, total }' \
-    "$PROC_DIR/stat"
-}
-
-# The stat file only has totals since boot, so current usage needs two samples.
-cpu_percent() {
-  local busy1 total1 busy2 total2
-  read -r busy1 total1 < <(cpu_ticks)
-  sleep "$CPU_SAMPLE_SECONDS"
-  read -r busy2 total2 < <(cpu_ticks)
-  local elapsed=$((total2 - total1))
-  ((elapsed > 0)) || elapsed=1
-  echo $((100 * (busy2 - busy1) / elapsed))
-}
-
-# MemAvailable, unlike MemFree, includes cache that the kernel can give back.
 mem_usage() {
-  awk '/^MemTotal:/ { total = $2 } /^MemAvailable:/ { available = $2 }
-    END {
-      if (!total) exit 1
-      used = total - available
-      printf "%d %d %d\n", 100 * used / total, used / 1024, total / 1024
-    }' "$PROC_DIR/meminfo"
+  awk '/^MemTotal:/ { total = $2 } /^MemAvailable:/ { free = $2 }
+    END { printf "%d", 100 * (total - free) / total }' /proc/meminfo
 }
 
-# Prints "percent mountpoint" for each filesystem. The excluded types are always
-# full by design or repeat the disk below them. The time limit protects against a
-# network mount that hangs. df also fails when it cannot read a single mount, so
-# its exit code is ignored and the caller checks for empty output.
+# One "percent mountpoint" per line. Skips snap and ISO images, which are always full.
+# df fails if this user cannot read one of the mounts, but still prints the others.
 disk_usage() {
-  { timeout 10 df --output=pcent,target \
-    -x squashfs -x iso9660 -x overlay -x efivarfs -x devtmpfs 2>/dev/null || true; } |
-    awk 'NR > 1 && $1 ~ /^[0-9]+%$/ { sub(/^ */, ""); sub(/%/, ""); print }'
+  { df --output=pcent,target -x squashfs -x iso9660 -x overlay -x devtmpfs -x efivarfs 2>/dev/null || true; } |
+    awk 'NR > 1 && $1 != "-" { sub("%", ""); sub("^ *", ""); print }'
 }
 
-# Prints "pid user rss_kb name". Only the name, because arguments can hold passwords.
+# One "pid memory_mb name" per line.
 top_processes() {
-  ps -eo pid=,user:32=,rss=,comm= --sort=-rss | awk 'NR <= 5'
+  ps -eo pid=,rss=,comm= --sort=-rss | awk 'NR <= 5 { $2 = int($2 / 1024); print }'
 }
 
-check() { # label value limit
-  if (($2 > critical_limit)); then
-    alerts+=("[CRITICAL] $1 is at $2% (limit $critical_limit%)")
-    status=$EXIT_CRITICAL
+check() { # name value limit
+  if (($2 > CRITICAL_LIMIT)); then
+    alerts+=("[CRITICAL] $1 is at $2% (limit $CRITICAL_LIMIT%)")
+    status=2
   elif (($2 > $3)); then
     alerts+=("[WARNING] $1 is at $2% (limit $3%)")
-    ((status >= EXIT_WARNING)) || status=$EXIT_WARNING
+    ((status == 2)) || status=1
   fi
 }
 
-json_string() {
-  local text=${1//\\/\\\\}
-  text=${text//\"/\\\"}
-  printf '"%s"' "${text//[[:cntrl:]]/ }"
-}
-
-json_list() { # items that are already JSON
-  local IFS=,
-  printf '[%s]' "$*"
+# Turns each line into a JSON item, using the given sed command.
+json_items() {
+  sed -E -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "$1" | paste -sd,
 }
 
 rotate_log() {
-  [[ -f $log_file ]] || return 0
-  local size
-  size=$(stat --format=%s -- "$log_file")
-  ((size >= max_size_kb * 1024)) || return 0
-
-  local i
-  for ((i = keep - 1; i >= 1; i--)); do
-    [[ ! -f $log_file.$i ]] || mv -f -- "$log_file.$i" "$log_file.$((i + 1))"
+  [[ -f $LOG_FILE ]] && (($(stat -c %s "$LOG_FILE") >= MAX_LOG_BYTES)) || return 0
+  for ((i = OLD_LOGS - 1; i >= 1; i--)); do
+    [[ ! -f $LOG_FILE.$i ]] || mv "$LOG_FILE.$i" "$LOG_FILE.$((i + 1))"
   done
-  mv -f -- "$log_file" "$log_file.1"
+  mv "$LOG_FILE" "$LOG_FILE.1"
 }
 
-write_log() { # entry
-  # The lock stops two runs from rotating or writing at the same time.
-  {
-    flock --wait 10 9 || die "another run holds the lock on $log_file"
-    rotate_log
-    printf '%s\n' "$1" >>"$log_file"
-  } 9>>"$log_file.lock"
-}
+while (($# > 0)); do
+  case $1 in
+    --cpu) cpu_limit=$(percent "$@"); shift 2 ;;
+    --mem) mem_limit=$(percent "$@"); shift 2 ;;
+    --disk) disk_limit=$(percent "$@"); shift 2 ;;
+    --json) json=true; shift ;;
+    --help) usage; exit 0 ;;
+    *) fail "unknown option $1" ;;
+  esac
+done
 
-main() {
-  parse_args "$@"
-  : 2>/dev/null >>"$log_file" || die "cannot write to $log_file"
+timestamp=$(date --utc +%Y-%m-%dT%H:%M:%SZ)
+read -r load1 load5 load15 _ </proc/loadavg
+cpu=$(cpu_usage)
+mem=$(mem_usage)
+disks=$(disk_usage)
+processes=$(top_processes)
 
-  local timestamp host load1 load5 load15 cpu mem mem_used mem_total cores
-  timestamp=$(date --utc +%Y-%m-%dT%H:%M:%SZ)
-  host=$(uname -n)
-  cores=$(nproc)
-  read -r load1 load5 load15 _ <"$PROC_DIR/loadavg"
-  cpu=$(cpu_percent)
-  read -r mem mem_used mem_total < <(mem_usage) || die "cannot read memory usage"
+check "CPU usage" "$cpu" "$cpu_limit"
+check "Memory usage" "$mem" "$mem_limit"
+while read -r used mount; do
+  check "Disk usage of $mount" "$used" "$disk_limit"
+done <<<"$disks"
 
-  local disks processes
-  disks=$(disk_usage)
-  [[ -n $disks ]] || die "cannot read disk usage"
-  processes=$(top_processes)
+names=(healthy warning critical)
+if [[ $json == true ]]; then
+  alerts_json=""
+  ((status == 0)) || alerts_json=$(printf '%s\n' "${alerts[@]}" | json_items 's/.*/"&"/')
+  entry=$(printf '{"timestamp":"%s","status":"%s","cpu_percent":%d,"memory_percent":%d,"load":[%s,%s,%s],"disks":[%s],"top_processes":[%s],"alerts":[%s]}' \
+    "$timestamp" "${names[status]}" "$cpu" "$mem" "$load1" "$load5" "$load15" \
+    "$(json_items 's/^([0-9]+) (.*)/{"mount":"\2","percent":\1}/' <<<"$disks")" \
+    "$(json_items 's/^([0-9]+) ([0-9]+) (.*)/{"pid":\1,"memory_mb":\2,"name":"\3"}/' <<<"$processes")" \
+    "$alerts_json")
+else
+  entry="$timestamp status=${names[status]} cpu=$cpu% memory=$mem% load=$load1,$load5,$load15
+Disks (used %, mount):
+$disks
+Top processes (pid, memory MB, name):
+$processes"
+  ((status == 0)) || entry+=$'\n'$(printf '%s\n' "${alerts[@]}")
+fi
 
-  check "CPU usage" "$cpu" "$cpu_limit"
-  check "Memory usage" "$mem" "$mem_limit"
-
-  local percent mount pid user rss name
-  local disk_text="" disk_json=() process_text="" process_json=() alert_json=()
-  while read -r percent mount; do
-    check "Disk usage of $mount" "$percent" "$disk_limit"
-    disk_text+=$(printf '\n  %3d%%  %s' "$percent" "$mount")
-    disk_json+=("{\"mount\":$(json_string "$mount"),\"percent\":$percent}")
-  done <<<"$disks"
-  while read -r pid user rss name; do
-    process_text+=$(printf '\n  %7d  %-16s %6d MB  %s' "$pid" "$user" "$((rss / 1024))" "$name")
-    process_json+=("{\"pid\":$pid,\"user\":$(json_string "$user"),\"rss_mb\":$((rss / 1024)),\"name\":$(json_string "$name")}")
-  done <<<"$processes"
-
-  local status_names=(healthy warning critical) alert entry
-  if [[ $json == true ]]; then
-    for alert in "${alerts[@]}"; do
-      alert_json+=("$(json_string "$alert")")
-    done
-    entry=$(printf '{"timestamp":"%s","host":%s,"status":"%s","cpu_percent":%d,"memory":{"percent":%d,"used_mb":%d,"total_mb":%d},"load":{"1m":%s,"5m":%s,"15m":%s,"cores":%d},"disks":%s,"top_processes":%s,"alerts":%s}' \
-      "$timestamp" "$(json_string "$host")" "${status_names[status]}" "$cpu" \
-      "$mem" "$mem_used" "$mem_total" "$load1" "$load5" "$load15" "$cores" \
-      "$(json_list "${disk_json[@]}")" "$(json_list "${process_json[@]}")" \
-      "$(json_list "${alert_json[@]}")")
-  else
-    entry="=== $timestamp $host status=${status_names[status]} ===
-CPU:    $cpu%
-Memory: $mem% ($mem_used of $mem_total MB)
-Load:   $load1 $load5 $load15 ($cores cores)
-Disks:$disk_text
-Top processes by memory:$process_text"
-    for alert in "${alerts[@]}"; do
-      entry+=$'\n'$alert
-    done
-  fi
-
-  printf '%s\n' "$entry"
-  for alert in "${alerts[@]}"; do
-    printf '%s\n' "$alert" >&2
-  done
-  write_log "$entry"
-  exit "$status"
-}
-
-main "$@"
+rotate_log
+echo "$entry" | tee -a "$LOG_FILE"
+# Also to stderr with --json, where the alerts are easy to miss.
+[[ $json == false || $status == 0 ]] || printf '%s\n' "${alerts[@]}" >&2
+exit "$status"
