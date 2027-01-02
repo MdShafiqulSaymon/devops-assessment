@@ -469,6 +469,10 @@ A safer production setup with a second server and a load balancer with HTTPS wou
 
 ## Use of AI tools
 
-Yes. I used an AI coding assistant for most of this task: to write code, configuration and
-documentation, to run tests, and to explain the tools to me. I chose the technology and the
-scope, and approved the changes before they were merged.
+Yes. I decided what to build and how to approach it: a Node.js service, Kubernetes on a local
+cluster, work in small steps with pull requests, and a simple solution with only what the
+task asks for.
+
+I took help from an AI coding assistant to implement it. It suggested design options, which I
+approved or changed, wrote most of the code, configuration and documentation, ran the tests,
+and explained the tools to me.
