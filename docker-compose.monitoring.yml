@@ -49,28 +49,20 @@ services:
       # Only what the Host dashboard and alerts use.
       - --collector.disable-defaults
       - --collector.cpu
-      - --collector.diskstats
       - --collector.filesystem
       - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|efivarfs|fuse.*|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|pstore|ramfs|securityfs|squashfs|sysfs|tmpfs|tracefs)$$
-      - --collector.loadavg
       - --collector.meminfo
       - --collector.netdev
       # Netlink would report the network of this container. /proc/1/net below is the host's.
       - --no-collector.netdev.netlink
       - --collector.netdev.device-exclude=^(lo|veth.*|br-.*|docker.*)$$
-      - --collector.stat
-      - --collector.uname
     volumes:
       # Selected paths instead of all of /proc, which would also show every process.
       - /proc/stat:/host/proc/stat:ro
       - /proc/meminfo:/host/proc/meminfo:ro
-      - /proc/loadavg:/host/proc/loadavg:ro
-      - /proc/diskstats:/host/proc/diskstats:ro
-      - /proc/cpuinfo:/host/proc/cpuinfo:ro
       - /proc/1/net:/host/proc/net:ro
       - /proc/1/mountinfo:/host/proc/1/mountinfo:ro
       - /sys:/host/sys:ro
-      - /run/udev/data:/run/udev/data:ro
       # Needed to measure free space on each filesystem.
       - /:/host/root:ro,rslave
     networks: [monitoring]
@@ -86,7 +78,7 @@ services:
     command:
       - --docker_only=true
       - --housekeeping_interval=15s
-      - --enable_metrics=cpu,memory,network
+      - --enable_metrics=cpu,memory
       # Keep one label per container instead of every image label.
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.service
