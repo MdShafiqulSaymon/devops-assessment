@@ -81,9 +81,16 @@ check() { # name value limit
   fi
 }
 
-# Turns each line into a JSON item, using the given sed command.
-json_items() {
-  sed -E -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "$1" | paste -sd,
+# Puts text in double quotes for JSON.
+quote() {
+  local text=${1//\\/\\\\}
+  echo "\"${text//\"/\\\"}\""
+}
+
+# Joins its arguments with commas.
+join() {
+  local IFS=,
+  echo "$*"
 }
 
 rotate_log() {
@@ -120,13 +127,26 @@ done <<<"$disks"
 
 names=(healthy warning critical)
 if [[ $json == true ]]; then
-  alerts_json=""
-  ((status == 0)) || alerts_json=$(printf '%s\n' "${alerts[@]}" | json_items 's/.*/"&"/')
-  entry=$(printf '{"timestamp":"%s","status":"%s","cpu_percent":%d,"memory_percent":%d,"load":[%s,%s,%s],"disks":[%s],"top_processes":[%s],"alerts":[%s]}' \
-    "$timestamp" "${names[status]}" "$cpu" "$mem" "$load1" "$load5" "$load15" \
-    "$(json_items 's/^([0-9]+) (.*)/{"mount":"\2","percent":\1}/' <<<"$disks")" \
-    "$(json_items 's/^([0-9]+) ([0-9]+) (.*)/{"pid":\1,"memory_mb":\2,"name":"\3"}/' <<<"$processes")" \
-    "$alerts_json")
+  disk_items=()
+  while read -r used mount; do
+    disk_items+=("{\"mount\":$(quote "$mount"),\"percent\":$used}")
+  done <<<"$disks"
+
+  process_items=()
+  while read -r pid memory name; do
+    process_items+=("{\"pid\":$pid,\"memory_mb\":$memory,\"name\":$(quote "$name")}")
+  done <<<"$processes"
+
+  alert_items=()
+  for alert in "${alerts[@]}"; do
+    alert_items+=("$(quote "$alert")")
+  done
+
+  entry="{\"timestamp\":\"$timestamp\",\"status\":\"${names[status]}\""
+  entry+=",\"cpu_percent\":$cpu,\"memory_percent\":$mem,\"load\":[$load1,$load5,$load15]"
+  entry+=",\"disks\":[$(join "${disk_items[@]}")]"
+  entry+=",\"top_processes\":[$(join "${process_items[@]}")]"
+  entry+=",\"alerts\":[$(join "${alert_items[@]}")]}"
 else
   entry="$timestamp status=${names[status]} cpu=$cpu% memory=$mem% load=$load1,$load5,$load15
 Disks (used %, mount):
